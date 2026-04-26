@@ -1,0 +1,190 @@
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+import threading
+import requests
+from flask import Flask, request
+
+# -------------------- FLASK SERVER --------------------
+app = Flask(__name__)
+
+@app.route('/login', methods=['POST'])
+def login():
+    username = request.form.get('username')
+    password = request.form.get('password')
+
+    if username == "admin" and password == "admin123":
+        return "Login successful"
+    else:
+        return "Login failed"
+
+def run_server():
+    app.run(port=5000)
+
+
+# -------------------- GUI --------------------
+class BruteForceApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("AI Security Dashboard")
+        self.root.geometry("720x700")
+        self.root.configure(bg="#121212")
+
+        self.passwords = []
+
+        # ===== STYLE =====
+        style = ttk.Style()
+        style.theme_use("clam")
+
+        style.configure("TEntry",
+                        fieldbackground="#1e1e1e",
+                        foreground="white")
+
+        style.configure("TButton",
+                        background="#e53935",
+                        foreground="white",
+                        padding=6,
+                        borderwidth=0)
+
+        style.map("TButton",
+                  background=[("active", "#c62828")])
+
+        style.configure("Horizontal.TProgressbar",
+                        troughcolor="#1e1e1e",
+                        background="#e53935")
+
+        # ===== HEADER =====
+        header = tk.Frame(root, bg="#1a1a1a", height=60)
+        header.pack(fill="x")
+
+        tk.Label(header,
+                 text="AI Security Testing Dashboard",
+                 font=("Segoe UI", 16, "bold"),
+                 fg="#e53935", bg="#1a1a1a").pack(pady=15)
+
+        # ===== CARD =====
+        card = tk.Frame(root, bg="#181818")
+        card.pack(padx=20, pady=20, fill="x")
+
+        # URL
+        tk.Label(card, text="Target URL",
+                 fg="#cccccc", bg="#181818").pack(anchor="w", padx=10, pady=(10,0))
+
+        self.url_entry = ttk.Entry(card, width=60)
+        self.url_entry.insert(0, "http://127.0.0.1:5000/login")
+        self.url_entry.pack(padx=10, pady=5)
+
+        # Username
+        tk.Label(card, text="Username",
+                 fg="#cccccc", bg="#181818").pack(anchor="w", padx=10, pady=(10,0))
+
+        self.username_entry = ttk.Entry(card, width=40)
+        self.username_entry.insert(0, "admin")
+        self.username_entry.pack(padx=10, pady=5)
+
+        # Buttons
+        btn_frame = tk.Frame(card, bg="#181818")
+        btn_frame.pack(pady=15)
+
+        ttk.Button(btn_frame, text="Load Password File", command=self.load_file).grid(row=0, column=0, padx=10)
+        ttk.Button(btn_frame, text="Start Test", command=self.start_attack).grid(row=0, column=1, padx=10)
+
+        # ===== PROGRESS =====
+        self.progress = ttk.Progressbar(root,
+                                       orient="horizontal",
+                                       length=500,
+                                       mode="determinate")
+        self.progress.pack(pady=10)
+
+        # ===== OUTPUT =====
+        output_frame = tk.Frame(root, bg="#121212")
+        output_frame.pack(padx=20, pady=10, fill="both", expand=True)
+
+        self.output = tk.Text(output_frame,
+                              bg="#0f0f0f",
+                              fg="#00ff9c",
+                              insertbackground="white",
+                              font=("Consolas", 10),
+                              relief="flat")
+        self.output.pack(side="left", fill="both", expand=True)
+
+        scrollbar = tk.Scrollbar(output_frame, command=self.output.yview)
+        scrollbar.pack(side="right", fill="y")
+        self.output.config(yscrollcommand=scrollbar.set)
+
+        # Tags
+        self.output.tag_config("success", foreground="#00ff9c")
+        self.output.tag_config("fail", foreground="#ff5252")
+        self.output.tag_config("error", foreground="#ffb74d")
+
+        # ===== STATUS BAR =====
+        self.status = tk.Label(root,
+                               text="Status: Idle",
+                               bg="#1a1a1a",
+                               fg="#cccccc",
+                               anchor="w")
+        self.status.pack(fill="x", side="bottom")
+
+    # -------------------- LOAD FILE --------------------
+    def load_file(self):
+        file_path = filedialog.askopenfilename()
+        if not file_path:
+            return
+
+        with open(file_path, 'r') as f:
+            self.passwords = f.read().splitlines()
+
+        messagebox.showinfo("Loaded", f"{len(self.passwords)} passwords loaded")
+
+    # -------------------- START --------------------
+    def start_attack(self):
+        if not self.passwords:
+            messagebox.showerror("Error", "Load password file first")
+            return
+
+        self.progress["value"] = 0
+        self.status.config(text="Status: Running...", fg="#e53935")
+
+        threading.Thread(target=self.attack).start()
+
+    # -------------------- ATTACK --------------------
+    def attack(self):
+        url = self.url_entry.get()
+        username = self.username_entry.get()
+
+        self.output.delete(1.0, tk.END)
+
+        total = len(self.passwords)
+
+        for i, pwd in enumerate(self.passwords):
+            try:
+                data = {"username": username, "password": pwd}
+                response = requests.post(url, data=data, timeout=3)
+
+                if "Login successful" in response.text:
+                    self.output.insert(tk.END, f"[SUCCESS] {pwd}\n", "success")
+                    self.status.config(text="Status: Password Found", fg="#00ff9c")
+                    self.progress["value"] = 100
+                    break
+                else:
+                    self.output.insert(tk.END, f"[FAILED] {pwd}\n", "fail")
+
+                self.progress["value"] = ((i + 1) / total) * 100
+                self.output.see(tk.END)
+
+            except requests.exceptions.RequestException:
+                self.output.insert(tk.END, "[ERROR] Server not reachable\n", "error")
+                self.status.config(text="Status: Error", fg="#ffb74d")
+                break
+
+        else:
+            self.status.config(text="Status: Completed", fg="#e53935")
+
+
+# -------------------- MAIN --------------------
+if __name__ == "__main__":
+    server_thread = threading.Thread(target=run_server, daemon=True)
+    server_thread.start()
+
+    root = tk.Tk()
+    app_gui = BruteForceApp(root)
+    root.mainloop()
